@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Octopus Anatomy & Physiology — Interactive 3D Specimen</title>
+  
+  <!-- Tailwind CSS for responsive HUD & glassmorphic UI -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Google Fonts: Inter & Space Grotesk -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+
+  <!-- Three.js Core & OrbitControls (r128 UMD — works offline/local file:// without CORS errors) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: radial-gradient(circle at 50% 25%, #0a2463 0%, #041235 52%, #020818 100%);
+      color: #f0f6ff;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      outline: none;
+    }
+
+    .font-display {
+      font-family: 'Space Grotesk', sans-serif;
+    }
+
+    .glass-panel {
+      background: rgba(5, 16, 42, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(125, 185, 255, 0.22);
+      box-shadow: 0 12px 40px rgba(0, 4, 18, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .glass-pill {
+      background: rgba(8, 24, 62, 0.68);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(110, 175, 255, 0.2);
+      transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .glass-pill:hover {
+      background: rgba(18, 48, 112, 0.85);
+      border-color: rgba(125, 211, 252, 0.6);
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(56, 189, 248, 0.25);
+    }
+
+    .glass-pill.active {
+      background: linear-gradient(135deg, rgba(14, 116, 144, 0.85), rgba(30, 64, 175, 0.85));
+      border-color: #38bdf8;
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.45);
+    }
+
+    ::-webkit-scrollbar {
+      width: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.03);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(125, 185, 255, 0.3);
+      border-radius: 9999px;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 12px rgba(56, 189, 248, 0.35); }
+      50% { box-shadow: 0 0 24px rgba(56, 189, 248, 0.7); }
+    }
+
+    .btn-dissect-active {
+      animation: pulseGlow 2.4s infinite ease-in-out;
+    }
+
+    #hover-tooltip {
+      pointer-events: none;
+      transition: opacity 0.15s ease, transform 0.1s ease-out;
+      z-index: 30;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 3D WebGL Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Graceful Fallback Message Box if WebGL or Three.js fails to load -->
+  <div id="error-banner" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90">
+    <div class="glass-panel rounded-2xl p-6 max-w-md text-center">
+      <h2 class="font-display text-lg font-bold text-rose-400">3D Renderer Notice</h2>
+      <p id="error-banner-msg" class="text-sm text-blue-100 mt-2">
+        Unable to initialize WebGL or load Three.js. Please ensure you have an internet connection for the CDN script and hardware acceleration enabled in your browser.
+      </p>
+    </div>
+  </div>
+
+  <!-- Floating 3D Cursor Hover Tooltip -->
+  <div id="hover-tooltip" class="fixed opacity-0 px-3.5 py-2 rounded-xl glass-panel text-xs sm:text-sm font-medium text-sky-100 flex items-center gap-2 shadow-xl">
+    <span id="tooltip-dot" class="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]"></span>
+    <div>
+      <div id="tooltip-title" class="font-display font-bold tracking-wide text-white">Organ Name</div>
+      <div class="text-[11px] text-sky-300/90">Click to inspect & trigger physiology</div>
+    </div>
+  </div>
+
+  <!-- Top Header & Primary Dissection Controls -->
+  <header class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pointer-events-none">
+    <div class="glass-panel rounded-2xl px-4 py-2.5 pointer-events-auto max-w-md">
+      <div class="flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
+        <span class="text-[11px] uppercase tracking-widest text-cyan-300 font-semibold">Interactive Cephalopod Atlas</span>
+      </div>
+      <h1 class="font-display text-lg sm:text-xl font-bold text-white tracking-tight mt-0.5">
+        Octopus Vulgaris — 3D Anatomy
+      </h1>
+      <p class="text-[11px] sm:text-xs text-blue-200/80 mt-0.5">
+        Hover & click directly on organs or open the mantle to explore internal physiology.
+      </p>
+    </div>
+
+    <!-- Action Controls: Open Mantle & Reset View -->
+    <div class="flex items-center gap-2.5 pointer-events-auto self-end sm:self-auto">
+      <button id="btn-toggle-mantle" class="glass-panel hover:bg-sky-900/60 active:scale-95 transition-all rounded-2xl px-4 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-white cursor-pointer">
+        <svg id="icon-scalpel" class="w-4 h-4 text-cyan-300 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+        </svg>
+        <span id="label-toggle-mantle">Open Mantle</span>
+      </button>
+
+      <button id="btn-reset-view" title="Reset Camera & Close Mantle" class="glass-panel hover:bg-blue-900/60 active:scale-95 transition-all rounded-2xl p-2.5 text-sky-200 hover:text-white cursor-pointer">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Pop-up Anatomical Description Card (Appears on Function Selection) -->
+  <aside id="info-card" class="fixed right-3 left-3 sm:left-auto sm:right-5 bottom-20 sm:bottom-auto sm:top-24 z-20 sm:w-96 glass-panel rounded-2xl p-4 sm:p-5 transition-all duration-300 opacity-0 translate-y-4 pointer-events-none max-h-[55vh] sm:max-h-[72vh] overflow-y-auto">
+    <div class="flex items-start justify-between gap-3 border-b border-blue-400/20 pb-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span id="card-badge-dot" class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+          <span id="card-subtitle" class="text-[11px] uppercase tracking-wider font-semibold text-cyan-300">Physiological System</span>
+        </div>
+        <h2 id="card-title" class="font-display text-xl sm:text-2xl font-bold text-white mt-0.5">3 Hearts</h2>
+      </div>
+      <button id="btn-close-card" class="rounded-xl p-1.5 text-blue-200/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer" aria-label="Close Description">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <p id="card-description" class="text-xs sm:text-sm leading-relaxed text-blue-100/95 mt-3.5 font-normal">
+      Description text goes here.
+    </p>
+
+    <div class="mt-4 pt-3 border-t border-blue-400/20 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 text-[11px] text-cyan-300">
+        <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="card-anim-status">Active Simulation</span>
+      </div>
+      <button id="btn-replay-anim" class="px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-xs font-semibold text-cyan-200 flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        Pulse Animation
+      </button>
+    </div>
+  </aside>
+
+  <!-- Bottom Quick-Select Anatomical Navigation Bar -->
+  <nav aria-label="Anatomical Functions" class="fixed bottom-3 left-0 right-0 z-20 px-3 flex justify-center pointer-events-none">
+    <div class="glass-panel rounded-2xl p-1.5 sm:p-2 flex items-center gap-1.5 sm:gap-2 overflow-x-auto max-w-full pointer-events-auto">
+      <button data-organ="hearts" class="organ-pill glass-pill rounded-xl px-3 py-2 text-xs sm:text-sm font-medium text-white flex items-center gap-2 whitespace-nowrap cursor-pointer">
+        <span class="w-2 h-2 rounded-full bg-rose-400"></span>
+        3 Hearts
+      </button>
+      <button data-organ="gills" class="organ-pill glass-pill rounded-xl px-3 py-2 text-xs sm:text-sm font-medium text-white flex items-center gap-2 whitespace-nowrap cursor-pointer">
+        <span class="w-2 h-2 rounded-full bg-teal-300"></span>
+        Gills
+      </button>
+      <button data-organ="brain" class="organ-pill glass-pill rounded-xl px-3 py-2 text-xs sm:text-sm font-medium text-white flex items-center gap-2 whitespace-nowrap cursor-pointer">
+        <span class="w-2 h-2 rounded-full bg-amber-300"></span>
+        Brain (9 Brains)
+      </button>
+      <button data-organ="esophagus" class="organ-pill glass-pill rounded-xl px-3 py-2 text-xs sm:text-sm font-medium text-white flex items-center gap-2 whitespace-nowrap cursor-pointer">
+        <span class="w-2 h-2 rounded-full bg-fuchsia-400"></span>
+        Esophagus
+      </button>
+      <button data-organ="mantle" class="organ-pill glass-pill rounded-xl px-3 py-2 text-xs sm:text-sm font-medium text-white flex items-center gap-2 whitespace-nowrap cursor-pointer">
+        <span class="w-2 h-2 rounded-full bg-orange-400"></span>
+        Mantle
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    /**
+     * ============================================================================
+     * INTERACTIVE 3D OCTOPUS ANATOMY & PHYSIOLOGY SIMULATION
+     * Built with Three.js + Procedural PBR Dermal Textures + Neural X-Ray Mode
+     * ============================================================================
+     */
+
+    // Guard check if Three.js CDN failed to load
+    if (typeof THREE === 'undefined') {
+      document.getElementById('error-banner').classList.remove('hidden');
+      throw new Error('Three.js failed to load.');
+    }
+
+    // 1. SCIENTIFIC DATA FOR THE 5 ANATOMICAL FUNCTIONS
+    const ANATOMY_DATA = {
+      hearts: {
+        id: 'hearts',
+        title: '3 Hearts',
+        subtitle: 'Closed Cephalopod Circulatory System',
+        colorHex: '#fb7185',
+        emissiveHex: 0xff2a5f,
+        requiresOpenMantle: true,
+        animLabel: 'Sequential Branchial → Systemic Cardiac Cycle',
+        cameraPos: new THREE.Vector3(0.0, 2.2, 5.2),
+        cameraTarget: new THREE.Vector3(0.0, 1.85, 0.1),
+        description:
+          "An octopus has two branchial hearts that pump blood through its gills to pick up oxygen and release carbon dioxide, and one systemic heart that pumps oxygenated blood to the rest of the body and organs."
+      },
+      gills: {
+        id: 'gills',
+        title: 'Gills (Ctenidia)',
+        subtitle: 'Hemocyanin Gas Exchange System',
+        colorHex: '#5eead4',
+        emissiveHex: 0x14b8a6,
+        requiresOpenMantle: true,
+        animLabel: 'Mantle Ventilation & O₂ Diffusion Active',
+        cameraPos: new THREE.Vector3(2.8, 2.3, 4.8),
+        cameraTarget: new THREE.Vector3(0.0, 1.95, 0.15),
+        description:
+          "An octopus has a pair of feathery gills suspended inside its muscular mantle cavity. As the mantle expands and contracts, it draws water over the gills so oxygen can diffuse into the octopus's copper-rich blood (hemocyanin), which is pumped directly through the gills by two specialized branchial hearts."
+      },
+      brain: {
+        id: 'brain',
+        title: 'Brain & 8 Axial Nerve Cords',
+        subtitle: 'Distributed "Nine-Brain" Nervous System',
+        colorHex: '#fcd34d',
+        emissiveHex: 0xf59e0b,
+        requiresOpenMantle: false,
+        animLabel: 'Neural X-Ray Active — Toroidal Brain & Arm Ganglia Firing',
+        cameraPos: new THREE.Vector3(1.6, 0.8, 7.6),
+        cameraTarget: new THREE.Vector3(0.0, 0.25, 0.15),
+        description:
+          "An octopus has one central brain shaped like a donut around its esophagus. Each arm also contains dense neural circuitry (an axial nerve cord with many ganglia) that we call satellite brains. That’s why people say octopuses have “nine brains.” Each arm can sense, taste, and coordinate movement on its own, while the central brain handles bigger decisions."
+      },
+      esophagus: {
+        id: 'esophagus',
+        title: 'Esophagus',
+        subtitle: 'Trans-Cerebral Digestive Canal',
+        colorHex: '#e879f9',
+        emissiveHex: 0xd946ef,
+        requiresOpenMantle: true,
+        animLabel: 'Peristaltic Transport Through Brain Ring',
+        cameraPos: new THREE.Vector3(-2.1, 1.35, 5.1),
+        cameraTarget: new THREE.Vector3(0.0, 1.0, 0.2),
+        description:
+          "This muscular tube carries food from the beak and radula to the stomach. Because an octopus's central brain forms a ring around the esophagus, the tube is narrow—meaning the octopus must shred its prey into small pieces before swallowing, or a large bite could compress its brain."
+      },
+      mantle: {
+        id: 'mantle',
+        title: 'Muscular Mantle & Siphon',
+        subtitle: 'Visceral Housing & Jet Propulsion Engine',
+        colorHex: '#fb923c',
+        emissiveHex: 0xf97316,
+        requiresOpenMantle: false,
+        animLabel: 'Hydrostatic Contraction & Siphon Jet',
+        cameraPos: new THREE.Vector3(3.6, 2.2, 6.4),
+        cameraTarget: new THREE.Vector3(0.0, 1.5, 0.0),
+        description:
+          "An octopus's mantle is the bulbous, muscular sac behind its eyes that houses and protects vital internal organs, including its gills, three hearts, ink sac, and digestive and reproductive systems. By contracting, these strong muscles also pump water across the gills for respiration and expel it through the siphon to power jet propulsion."
+      }
+    };
+
+    // Global Application State
+    const state = {
+      isMantleOpen: false,
+      mantleOpenProgress: 0,
+      hoveredOrgan: null,
+      selectedOrgan: null,
+      animPulseTimer: 0,
+      jetSurgeOffset: new THREE.Vector3(),
+      cameraAnimating: false,
+      targetCamPos: new THREE.Vector3(0.4, 1.5, 10.6),
+      targetLookAt: new THREE.Vector3(0.0, 0.45, 0.0)
+    };
+
+    // Core Three.js Variables
+    let scene, camera, renderer, controls;
+    const clock = new THREE.Clock();
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2(-99, -99);
+
+    // Interactive Meshes Registry
+    const interactiveTargets = [];
+    const organGroups = {
+      hearts: [],
+      gills: [],
+      brain: [],
+      esophagus: [],
+      mantle: []
+    };
+
+    // Dynamic Animated Rig References
+    let octopusRoot, headGroup, mantlePivot, mantleLeftFlap, mantleRightFlap, mantleBackShell, siphonMesh;
+    let skinMaterial, suckerMaterial, webMaterial;
+    const nonBrainVisceralMaterials = [];
+    let brainXRayProgress = 0;
+    const eyes = [];
+    const armsData = [];
+
+    // Internal Organ Animation References
+    let systemicHeart, branchialHeartLeft, branchialHeartRight;
+    let leftGillGroup, rightGillGroup;
+    let donutBrainMesh, esophagusMesh;
+    const foodBolusParticles = [];
+    const bloodParticles = [];
+    const oxygenBubbles = [];
+    const armNerveLines = [];
+    const armGangliaNodes = [];
+    const synapsePulses = [];
+    const jetStreamParticles = [];
+    let ambientSnow;
+
+    // 2. PROCEDURAL PBR TEXTURES (DERMAL PAPILLAE, CHROMATOPHORES & RETICULATED SKIN)
+    function createOctopusSkinTextures() {
+      const width = 1024;
+      const height = 1024;
+
+      const colorCanvas = document.createElement('canvas');
+      colorCanvas.width = width;
+      colorCanvas.height = height;
+      const cCtx = colorCanvas.getContext('2d');
+
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = width;
+      bumpCanvas.height = height;
+      const bCtx = bumpCanvas.getContext('2d');
+
+      // Base warm terracotta-peach dermal gradient
+      const baseGrad = cCtx.createLinearGradient(0, 0, 0, height);
+      baseGrad.addColorStop(0, '#c86446');
+      baseGrad.addColorStop(0.5, '#de8262');
+      baseGrad.addColorStop(1, '#f0b89e');
+      cCtx.fillStyle = baseGrad;
+      cCtx.fillRect(0, 0, width, height);
+
+      bCtx.fillStyle = '#787878';
+      bCtx.fillRect(0, 0, width, height);
+
+      // Reticulated dermal skin folds (cellular bump network)
+      for (let i = 0; i < 2400; i++) {
+        const x = Math.random() * width;
+        const y = Math.random() * height;
+        const r = 6 + Math.random() * 18;
+
+        cCtx.beginPath();
+        cCtx.arc(x, y, r, 0, Math.PI * 2);
+        cCtx.strokeStyle = 'rgba(110, 42, 28, 0.16)';
+        cCtx.lineWidth = 1.5;
+        cCtx.stroke();
+
+        const bGrad = bCtx.createRadialGradient(x, y, 1, x, y, r);
+        bGrad.addColorStop(0, 'rgba(225, 225, 225, 0.25)');
+        bGrad.addColorStop(1, 'rgba(70, 70, 70, 0.0)');
+        bCtx.fillStyle = bGrad;
+        bCtx.beginPath();
+        bCtx.arc(x, y, r, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+
+      // Chromatophore pigment clusters (red-brown, amber, and subtle violet spots)
+      const pigmentColors = [
+        'rgba(145, 42, 26, 0.42)',
+        'rgba(195, 78, 42, 0.35)',
+        'rgba(235, 138, 72, 0.32)',
+        'rgba(112, 48, 86, 0.24)'
+      ];
+
+      for (let i = 0; i < 5500; i++) {
+        const x = Math.random() * width;
+        const y = Math.random() * height;
+        const radius = 1.2 + Math.random() * 4.5;
+        cCtx.fillStyle = pigmentColors[Math.floor(Math.random() * pigmentColors.length)];
+        cCtx.beginPath();
+        cCtx.arc(x, y, radius, 0, Math.PI * 2);
+        cCtx.fill();
+
+        // Dermal papillae bumps
+        if (i % 4 === 0) {
+          bCtx.fillStyle = 'rgba(250, 250, 250, 0.35)';
+          bCtx.beginPath();
+          bCtx.arc(x, y, radius * 0.9, 0, Math.PI * 2);
+          bCtx.fill();
+        }
+      }
+
+      const colorMap = new THREE.CanvasTexture(colorCanvas);
+      colorMap.wrapS = THREE.RepeatWrapping;
+      colorMap.wrapT = THREE.RepeatWrapping;
+      colorMap.repeat.set(2, 2);
+
+      const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+      bumpMap.wrapS = THREE.RepeatWrapping;
+      bumpMap.wrapT = THREE.RepeatWrapping;
+      bumpMap.repeat.set(2, 2);
+
+      return { colorMap, bumpMap };
+    }
+
+    // Helper to register interactive 3D meshes for raycasting & emissive glow
+    function registerInteractiveMesh(mesh, organKey, displayLabel) {
+      mesh.userData.organKey = organKey;
+      mesh.userData.displayLabel = displayLabel;
+      interactiveTargets.push(mesh);
+      if (organGroups[organKey]) {
+        organGroups[organKey].push(mesh);
+      }
+    }
+
+    // 3. SCENE, LIGHTING & CAMERA SETUP
+    function initScene() {
+      const container = document.getElementById('canvas-container');
+
+      scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x041235, 0.032);
+
+      camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.copy(state.targetCamPos);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.25;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      container.appendChild(renderer.domElement);
+
+      // OrbitControls for intuitive 3D inspection
+      if (typeof THREE.OrbitControls !== 'undefined') {
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.minDistance = 2.6;
+        controls.maxDistance = 18.0;
+        controls.target.copy(state.targetLookAt);
+        controls.addEventListener('start', () => {
+          state.cameraAnimating = false;
+        });
+      }
+
+      // 3-Point Underwater Lighting Rig
+      const hemiLight = new THREE.HemisphereLight(0x8be9fd, 0x0b1f4d, 1.35);
+      scene.add(hemiLight);
+
+      const keyLight = new THREE.DirectionalLight(0xfff1e0, 1.85);
+      keyLight.position.set(5, 8, 7);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.35);
+      rimLight.position.set(-6, 4, -5);
+      scene.add(rimLight);
+
+      const cavityLight = new THREE.PointLight(0x7dd3fc, 1.15, 6);
+      cavityLight.position.set(0, 1.8, 0.6);
+      scene.add(cavityLight);
+
+      buildAmbientMarineSnow();
+      buildOctopusSpecimen();
+      bindEvents();
+
+      // Render first frame immediately
+      renderer.render(scene, camera);
+      animate();
+    }
+
+    // Floating underwater plankton / marine snow particles
+    function buildAmbientMarineSnow() {
+      const count = 420;
+      const positions = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 24;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 18;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 20;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        color: 0xbae6fd,
+        size: 0.055,
+        transparent: true,
+        opacity: 0.45
+      });
+      ambientSnow = new THREE.Points(geo, mat);
+      scene.add(ambientSnow);
+    }
+
+    // Helper for lathe/spherical mantle shell segments
+    function createMantleShellSegment(phiStart, phiLength, material) {
+      const geo = new THREE.SphereGeometry(0.98, 36, 28, phiStart, phiLength, 0.05, Math.PI * 0.84);
+      geo.scale(0.96, 1.12, 0.88);
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.position.set(0, 1.05, 0.0);
+      return mesh;
+    }
+
+    // 4. BUILD COMPLETE ANATOMICAL 3D OCTOPUS SPECIMEN
+    function buildOctopusSpecimen() {
+      const { colorMap, bumpMap } = createOctopusSkinTextures();
+
+      // Photorealistic Dermal PBR Material
+      skinMaterial = new THREE.MeshPhysicalMaterial({
+        map: colorMap,
+        bumpMap: bumpMap,
+        bumpScale: 0.038,
+        roughness: 0.46,
+        metalness: 0.02,
+        clearcoat: 0.38,
+        clearcoatRoughness: 0.28,
+        sheen: new THREE.Color(0x55382e),
+        transparent: true,
+        opacity: 1.0,
+        emissive: new THREE.Color(0x000000),
+        emissiveIntensity: 0.0
+      });
+
+      // Translucent Interbrachial Webbing Material
+      webMaterial = new THREE.MeshPhysicalMaterial({
+        map: colorMap,
+        bumpMap: bumpMap,
+        bumpScale: 0.015,
+        color: 0xf4bfa4,
+        roughness: 0.35,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide
+      });
+
+      // Sucker Cup Material
+      suckerMaterial = new THREE.MeshPhysicalMaterial({
+        color: 0xf7e6dc,
+        roughness: 0.32,
+        clearcoat: 0.5,
+        transparent: true,
+        opacity: 1.0,
+        emissive: new THREE.Color(0x1a1025),
+        emissiveIntensity: 0.15
+      });
+
+      octopusRoot = new THREE.Group();
+      scene.add(octopusRoot);
+
+      // --------------------------------------------------------------------------
+      // A. HEAD & HORIZONTAL-PUPIL CEPHALOPOD EYES
+      // --------------------------------------------------------------------------
+      headGroup = new THREE.Group();
+      octopusRoot.add(headGroup);
+
+      const headGeo = new THREE.SphereGeometry(0.68, 32, 24);
+      headGeo.scale(1.12, 0.78, 0.92);
+      const headMesh = new THREE.Mesh(headGeo, skinMaterial);
+      headMesh.position.set(0, 0.15, 0.08);
+      headGroup.add(headMesh);
+
+      // Build Left & Right Eyes with signature horizontal slit pupils
+      [-1, 1].forEach((side) => {
+        const eyeAssembly = new THREE.Group();
+        eyeAssembly.position.set(side * 0.58, 0.28, 0.34);
+        eyeAssembly.rotation.y = side * 0.45;
+
+        const browGeo = new THREE.SphereGeometry(0.24, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.62);
+        const browMesh = new THREE.Mesh(browGeo, skinMaterial);
+        browMesh.rotation.x = -0.35;
+        eyeAssembly.add(browMesh);
+
+        const eyeballGeo = new THREE.SphereGeometry(0.18, 24, 24);
+        const eyeballMat = new THREE.MeshPhysicalMaterial({
+          color: 0xf5d061,
+          roughness: 0.12,
+          clearcoat: 1.0,
+          transparent: true,
+          opacity: 1.0
+        });
+        const eyeball = new THREE.Mesh(eyeballGeo, eyeballMat);
+        eyeball.position.set(0, -0.02, 0.04);
+        eyeAssembly.add(eyeball);
+
+        const pupilGeo = new THREE.BoxGeometry(0.21, 0.045, 0.06);
+        const pupilMat = new THREE.MeshBasicMaterial({
+          color: 0x08080c,
+          transparent: true,
+          opacity: 1.0
+        });
+        const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+        pupil.position.set(0, -0.02, 0.19);
+        eyeAssembly.add(pupil);
+
+        nonBrainVisceralMaterials.push(
+          { mat: eyeballMat, baseOpacity: 1.0, xrayOpacity: 0.14 },
+          { mat: pupilMat, baseOpacity: 1.0, xrayOpacity: 0.18 }
+        );
+
+        headGroup.add(eyeAssembly);
+        eyes.push(eyeAssembly);
+      });
+
+      // --------------------------------------------------------------------------
+      // B. MUSCULAR MANTLE (WITH INTERACTIVE CUTAWAY FLAPS) & SIPHON
+      // --------------------------------------------------------------------------
+      mantlePivot = new THREE.Group();
+      mantlePivot.position.set(0, 0.62, -0.05);
+      mantlePivot.rotation.x = -0.14;
+      octopusRoot.add(mantlePivot);
+
+      // Siphon / Funnel tube on side-ventral aspect of mantle
+      const siphonCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.45, 0.48, 0.22),
+        new THREE.Vector3(0.82, 0.38, 0.28),
+        new THREE.Vector3(1.08, 0.26, 0.24)
+      ]);
+      const siphonGeo = new THREE.TubeGeometry(siphonCurve, 20, 0.15, 16, false);
+      const siphonMat = skinMaterial.clone();
+      siphonMesh = new THREE.Mesh(siphonGeo, siphonMat);
+      registerInteractiveMesh(siphonMesh, 'mantle', 'Muscular Mantle & Siphon');
+      mantlePivot.add(siphonMesh);
+
+      // Jet propulsion water stream particles
+      const jetGeo = new THREE.SphereGeometry(0.032, 8, 8);
+      const jetMat = new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.0
+      });
+      for (let i = 0; i < 24; i++) {
+        const p = new THREE.Mesh(jetGeo, jetMat.clone());
+        p.userData.phase = i / 24;
+        mantlePivot.add(p);
+        jetStreamParticles.push(p);
+      }
+
+      // Posterior (Back) Half of Mantle
+      const mantleBackMat = skinMaterial.clone();
+      mantleBackShell = createMantleShellSegment(Math.PI * 0.5, Math.PI, mantleBackMat);
+      registerInteractiveMesh(mantleBackShell, 'mantle', 'Muscular Mantle');
+      mantlePivot.add(mantleBackShell);
+
+      // Anterior Left & Right Cutaway Flaps
+      const mantleFlapLeftMat = skinMaterial.clone();
+      mantleLeftFlap = new THREE.Group();
+      const leftShellMesh = createMantleShellSegment(Math.PI * 1.5, Math.PI * 0.5, mantleFlapLeftMat);
+      registerInteractiveMesh(leftShellMesh, 'mantle', 'Muscular Mantle (Click to Inspect)');
+      mantleLeftFlap.add(leftShellMesh);
+      mantlePivot.add(mantleLeftFlap);
+
+      const mantleFlapRightMat = skinMaterial.clone();
+      mantleRightFlap = new THREE.Group();
+      const rightShellMesh = createMantleShellSegment(0, Math.PI * 0.5, mantleFlapRightMat);
+      registerInteractiveMesh(rightShellMesh, 'mantle', 'Muscular Mantle (Click to Inspect)');
+      mantleRightFlap.add(rightShellMesh);
+      mantlePivot.add(mantleRightFlap);
+
+      // Inner Mantle Cavity Lining
+      const innerCavityGeo = new THREE.SphereGeometry(0.92, 28, 24, Math.PI * 0.52, Math.PI * 0.96, 0.1, Math.PI * 0.8);
+      innerCavityGeo.scale(0.95, 1.05, 0.85);
+      const innerCavityMat = new THREE.MeshStandardMaterial({
+        color: 0x2e1038,
+        roughness: 0.65,
+        transparent: true,
+        opacity: 1.0,
+        side: THREE.BackSide
+      });
+      const innerCavityMesh = new THREE.Mesh(innerCavityGeo, innerCavityMat);
+      innerCavityMesh.position.set(0, 1.05, 0.02);
+      mantlePivot.add(innerCavityMesh);
+
+      nonBrainVisceralMaterials.push(
+        { mat: mantleBackMat, baseOpacity: 1.0, xrayOpacity: 0.07 },
+        { mat: mantleFlapLeftMat, baseOpacity: 1.0, xrayOpacity: 0.07 },
+        { mat: mantleFlapRightMat, baseOpacity: 1.0, xrayOpacity: 0.07 },
+        { mat: innerCavityMat, baseOpacity: 1.0, xrayOpacity: 0.04 },
+        { mat: siphonMesh.material, baseOpacity: 1.0, xrayOpacity: 0.08 }
+      );
+
+      // --------------------------------------------------------------------------
+      // C. INTERNAL ORGANS (INSIDE THE MANTLE & HEAD CAVITY)
+      // --------------------------------------------------------------------------
+      const visceraGroup = new THREE.Group();
+      mantlePivot.add(visceraGroup);
+
+      // Digestive Stomach / Caecum (Context organ)
+      const stomachGeo = new THREE.SphereGeometry(0.32, 20, 20);
+      stomachGeo.scale(0.85, 1.35, 0.78);
+      const stomachMat = new THREE.MeshPhysicalMaterial({
+        color: 0x9d5c63,
+        roughness: 0.45,
+        transparent: true,
+        opacity: 0.75
+      });
+      const stomachMesh = new THREE.Mesh(stomachGeo, stomachMat);
+      stomachMesh.position.set(0, 1.48, -0.18);
+      visceraGroup.add(stomachMesh);
+
+      // Ink Sac
+      const inkSacGeo = new THREE.SphereGeometry(0.16, 16, 16);
+      inkSacGeo.scale(0.8, 1.4, 0.7);
+      const inkSacMat = new THREE.MeshPhysicalMaterial({
+        color: 0x091326,
+        roughness: 0.2,
+        clearcoat: 0.8,
+        transparent: true,
+        opacity: 1.0
+      });
+      const inkSacMesh = new THREE.Mesh(inkSacGeo, inkSacMat);
+      inkSacMesh.position.set(0.18, 1.25, -0.05);
+      visceraGroup.add(inkSacMesh);
+
+      // --- 1. ESOPHAGUS (Passes from Beak straight through Donut Brain to Stomach) ---
+      const esophCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.0, -0.55, 0.12),
+        new THREE.Vector3(0.0, -0.15, 0.16),
+        new THREE.Vector3(0.0, 0.35, 0.08),
+        new THREE.Vector3(0.0, 0.95, -0.08),
+        new THREE.Vector3(0.0, 1.38, -0.16)
+      ]);
+      const esophGeo = new THREE.TubeGeometry(esophCurve, 36, 0.068, 16, false);
+      const esophMat = new THREE.MeshPhysicalMaterial({
+        color: 0xd96b98,
+        roughness: 0.38,
+        clearcoat: 0.4,
+        transparent: true,
+        opacity: 1.0,
+        emissive: new THREE.Color(0x000000),
+        emissiveIntensity: 0
+      });
+      esophagusMesh = new THREE.Mesh(esophGeo, esophMat);
+      registerInteractiveMesh(esophagusMesh, 'esophagus', 'Esophagus');
+      visceraGroup.add(esophagusMesh);
+
+      // Chitinous Beak & Buccal Mass at base of esophagus
+      const beakGeo = new THREE.ConeGeometry(0.12, 0.22, 12);
+      beakGeo.rotateX(Math.PI);
+      const beakMat = new THREE.MeshStandardMaterial({
+        color: 0x24140e,
+        roughness: 0.3,
+        transparent: true,
+        opacity: 1.0
+      });
+      const beakMesh = new THREE.Mesh(beakGeo, beakMat);
+      beakMesh.position.set(0, -0.58, 0.12);
+      visceraGroup.add(beakMesh);
+
+      nonBrainVisceralMaterials.push(
+        { mat: stomachMat, baseOpacity: 0.75, xrayOpacity: 0.06 },
+        { mat: inkSacMat, baseOpacity: 1.0, xrayOpacity: 0.06 },
+        { mat: esophMat, baseOpacity: 1.0, xrayOpacity: 0.24 },
+        { mat: beakMat, baseOpacity: 1.0, xrayOpacity: 0.12 }
+      );
+
+      // Shredded food bolus particles moving along the esophagus
+      const bolusGeo = new THREE.SphereGeometry(0.036, 10, 10);
+      const bolusMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+      for (let i = 0; i < 6; i++) {
+        const b = new THREE.Mesh(bolusGeo, bolusMat);
+        b.userData.curve = esophCurve;
+        b.userData.offset = i / 6;
+        visceraGroup.add(b);
+        foodBolusParticles.push(b);
+      }
+
+      // --- 2. CENTRAL DONUT-SHAPED BRAIN (ENCIRCLING THE ESOPHAGUS) ---
+      const brainGroup = new THREE.Group();
+      brainGroup.position.set(0.0, -0.15, 0.16);
+      brainGroup.rotation.x = Math.PI * 0.46;
+
+      const donutBrainGeo = new THREE.TorusGeometry(0.165, 0.072, 20, 36);
+      const donutBrainMat = new THREE.MeshPhysicalMaterial({
+        color: 0xfde047,
+        roughness: 0.28,
+        clearcoat: 0.6,
+        emissive: new THREE.Color(0xd97706),
+        emissiveIntensity: 0.35
+      });
+      donutBrainMesh = new THREE.Mesh(donutBrainGeo, donutBrainMat);
+      registerInteractiveMesh(donutBrainMesh, 'brain', 'Central Donut Brain');
+      brainGroup.add(donutBrainMesh);
+
+      // Left & Right Optic Lobes flanking the central toroidal brain
+      [-1, 1].forEach((side) => {
+        const lobeGeo = new THREE.SphereGeometry(0.11, 16, 16);
+        lobeGeo.scale(1.25, 0.85, 0.85);
+        const lobeMesh = new THREE.Mesh(lobeGeo, donutBrainMat.clone());
+        lobeMesh.position.set(side * 0.25, 0.02, 0);
+        registerInteractiveMesh(lobeMesh, 'brain', 'Optic Lobe & Central Brain');
+        brainGroup.add(lobeMesh);
+      });
+
+      visceraGroup.add(brainGroup);
+
+      // --- 3. THREE HEARTS (2 BRANCHIAL + 1 SYSTEMIC) & VASCULAR VESSELS ---
+      const heartMatBase = new THREE.MeshPhysicalMaterial({
+        color: 0xf43f5e,
+        roughness: 0.26,
+        clearcoat: 0.7,
+        emissive: new THREE.Color(0x9f1239),
+        emissiveIntensity: 0.35
+      });
+
+      // Central Systemic Heart
+      const sysHeartGeo = new THREE.SphereGeometry(0.165, 22, 22);
+      sysHeartGeo.scale(0.95, 1.32, 0.85);
+      systemicHeart = new THREE.Mesh(sysHeartGeo, heartMatBase.clone());
+      systemicHeart.position.set(0.0, 0.96, 0.12);
+      registerInteractiveMesh(systemicHeart, 'hearts', '3 Hearts (Systemic Heart)');
+      visceraGroup.add(systemicHeart);
+
+      // Left & Right Branchial (Gill) Hearts
+      const branHeartGeo = new THREE.SphereGeometry(0.125, 20, 20);
+      branHeartGeo.scale(1.0, 1.2, 0.85);
+
+      branchialHeartLeft = new THREE.Mesh(branHeartGeo, heartMatBase.clone());
+      branchialHeartLeft.position.set(-0.38, 0.74, 0.14);
+      registerInteractiveMesh(branchialHeartLeft, 'hearts', '3 Hearts (Branchial Heart)');
+      visceraGroup.add(branchialHeartLeft);
+
+      branchialHeartRight = new THREE.Mesh(branHeartGeo, heartMatBase.clone());
+      branchialHeartRight.position.set(0.38, 0.74, 0.14);
+      registerInteractiveMesh(branchialHeartRight, 'hearts', '3 Hearts (Branchial Heart)');
+      visceraGroup.add(branchialHeartRight);
+
+      [systemicHeart, branchialHeartLeft, branchialHeartRight].forEach((h) => {
+        h.material.transparent = true;
+        nonBrainVisceralMaterials.push({ mat: h.material, baseOpacity: 1.0, xrayOpacity: 0.07 });
+      });
+
+      // Vascular Vessels connecting Branchial Hearts -> Gills -> Systemic Heart -> Aorta
+      const vesselMat = new THREE.MeshPhysicalMaterial({
+        color: 0x38bdf8,
+        roughness: 0.25,
+        transparent: true,
+        opacity: 0.78,
+        emissive: new THREE.Color(0x0284c7),
+        emissiveIntensity: 0.35
+      });
+      nonBrainVisceralMaterials.push({ mat: vesselMat, baseOpacity: 0.78, xrayOpacity: 0.05 });
+
+      const vesselPaths = [
+        new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.38, 0.74, 0.14),
+          new THREE.Vector3(-0.52, 0.98, 0.16),
+          new THREE.Vector3(-0.46, 1.32, 0.14)
+        ]),
+        new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0.38, 0.74, 0.14),
+          new THREE.Vector3(0.52, 0.98, 0.16),
+          new THREE.Vector3(0.46, 1.32, 0.14)
+        ]),
+        new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.44, 1.24, 0.14),
+          new THREE.Vector3(-0.22, 1.08, 0.14),
+          new THREE.Vector3(0.0, 0.98, 0.12)
+        ]),
+        new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0.44, 1.24, 0.14),
+          new THREE.Vector3(0.22, 1.08, 0.14),
+          new THREE.Vector3(0.0, 0.98, 0.12)
+        ])
+      ];
+
+      vesselPaths.forEach((curve, idx) => {
+        const vGeo = new THREE.TubeGeometry(curve, 20, 0.024, 10, false);
+        const vMesh = new THREE.Mesh(vGeo, vesselMat);
+        visceraGroup.add(vMesh);
+
+        for (let b = 0; b < 4; b++) {
+          const dotGeo = new THREE.SphereGeometry(0.032, 8, 8);
+          const dotMat = new THREE.MeshBasicMaterial({
+            color: idx < 2 ? 0x60a5fa : 0x22d3ee
+          });
+          const dot = new THREE.Mesh(dotGeo, dotMat);
+          dot.userData.curve = curve;
+          dot.userData.offset = b / 4;
+          visceraGroup.add(dot);
+          bloodParticles.push(dot);
+        }
+      });
+
+      // --- 4. PAIR OF FEATHERY GILLS (CTENIDIA) ---
+      leftGillGroup = new THREE.Group();
+      rightGillGroup = new THREE.Group();
+
+      [-1, 1].forEach((side) => {
+        const gillContainer = side === -1 ? leftGillGroup : rightGillGroup;
+        gillContainer.position.set(side * 0.48, 1.18, 0.15);
+        gillContainer.rotation.z = side * -0.22;
+
+        const gillMat = new THREE.MeshPhysicalMaterial({
+          color: 0x5eead4,
+          roughness: 0.35,
+          clearcoat: 0.4,
+          transparent: true,
+          opacity: 1.0,
+          emissive: new THREE.Color(0x0f766e),
+          emissiveIntensity: 0.28
+        });
+        nonBrainVisceralMaterials.push({ mat: gillMat, baseOpacity: 1.0, xrayOpacity: 0.07 });
+
+        // Central gill axis
+        const axisGeo = new THREE.CylinderGeometry(0.022, 0.034, 0.56, 12);
+        const axisMesh = new THREE.Mesh(axisGeo, gillMat);
+        registerInteractiveMesh(axisMesh, 'gills', 'Feathery Gills (Ctenidia)');
+        gillContainer.add(axisMesh);
+
+        // 13 paired feathery gill filaments (lamellae) per gill
+        for (let f = 0; f < 13; f++) {
+          const t = f / 12;
+          const yPos = -0.24 + t * 0.48;
+          const widthScale = Math.sin(t * Math.PI) * 0.85 + 0.25;
+
+          [-1, 1].forEach((featherSide) => {
+            const lamGeo = new THREE.SphereGeometry(0.055, 10, 10);
+            lamGeo.scale(2.1 * widthScale, 0.35, 0.7);
+            const lamMesh = new THREE.Mesh(lamGeo, gillMat);
+            lamMesh.position.set(featherSide * 0.075 * widthScale, yPos, 0);
+            lamMesh.rotation.z = featherSide * 0.28;
+            registerInteractiveMesh(lamMesh, 'gills', 'Feathery Gills (Ctenidia)');
+            gillContainer.add(lamMesh);
+          });
+        }
+
+        // Oxygen diffusion bubbles rising across gill filaments
+        for (let o = 0; o < 8; o++) {
+          const oGeo = new THREE.SphereGeometry(0.02, 8, 8);
+          const oMat = new THREE.MeshBasicMaterial({
+            color: 0xa5f3fc,
+            transparent: true,
+            opacity: 0.75
+          });
+          const bubble = new THREE.Mesh(oGeo, oMat);
+          bubble.userData.side = side;
+          bubble.userData.phase = o / 8;
+          gillContainer.add(bubble);
+          oxygenBubbles.push(bubble);
+        }
+
+        visceraGroup.add(gillContainer);
+      });
+
+      // --------------------------------------------------------------------------
+      // D. 8 SCULPTED ARMS, BISERIAL SUCKERS, INTERBRACHIAL WEB & AXIAL NERVE CORDS
+      // --------------------------------------------------------------------------
+      buildEightDetailedArms();
+    }
+
+    // Build all 8 dynamic tentacles with biserial suckers & satellite brain nerve cords
+    function buildEightDetailedArms() {
+      const armAngles = [
+        -0.36,  // Front-Left 1
+         0.36,  // Front-Right 1
+        -0.98,  // Mid-Front-Left 2
+         0.98,  // Mid-Front-Right 2
+        -1.68,  // Mid-Back-Left 3
+         1.68,  // Mid-Back-Right 3
+        -2.45,  // Rear-Left 4
+         2.45   // Rear-Right 4
+      ];
+
+      const radialSegments = 48;
+      const tubularSegments = 14;
+      const basePositions = [];
+
+      for (let idx = 0; idx < 8; idx++) {
+        const angle = armAngles[idx];
+        const dirX = Math.sin(angle);
+        const dirZ = Math.cos(angle);
+        const isFrontPair = idx < 2;
+
+        const armRoot = new THREE.Group();
+        octopusRoot.add(armRoot);
+
+        // Generate 3D control points for dramatic natural sweeping pose
+        const numPoints = 16;
+        const points = [];
+        const baseRadius = 0.44;
+        const armLength = isFrontPair ? 3.55 : 3.35;
+
+        for (let p = 0; p < numPoints; p++) {
+          const t = p / (numPoints - 1);
+          const outward = baseRadius + Math.sin(t * Math.PI * 0.72) * armLength * 0.86 + t * 0.55;
+          const dropY = -0.18 - Math.pow(t, 1.15) * (isFrontPair ? 1.55 : 1.85) + Math.sin(t * Math.PI * 2.1 + idx) * 0.28;
+          const curlSway = Math.sin(t * Math.PI * 1.8 + idx * 1.1) * 0.34 * t;
+
+          const px = dirX * outward - dirZ * curlSway;
+          const pz = dirZ * outward + dirX * curlSway;
+          points.push(new THREE.Vector3(px, dropY, pz));
+        }
+
+        basePositions.push(points[2].clone());
+
+        const curve = new THREE.CatmullRomCurve3(points);
+        const tubeGeo = new THREE.TubeGeometry(curve, radialSegments, 0.24, tubularSegments, false);
+
+        // Taper radius smoothly from muscular arm base to delicate whip tip
+        const posAttr = tubeGeo.attributes.position;
+        const vertex = new THREE.Vector3();
+        const centerPt = new THREE.Vector3();
+        const originalPositions = new Float32Array(posAttr.array.length);
+
+        for (let i = 0; i <= radialSegments; i++) {
+          const u = i / radialSegments;
+          curve.getPointAt(u, centerPt);
+          const taper = Math.pow(1.0 - u * 0.91, 1.15);
+
+          for (let j = 0; j <= tubularSegments; j++) {
+            const vIdx = i * (tubularSegments + 1) + j;
+            vertex.fromBufferAttribute(posAttr, vIdx);
+            vertex.sub(centerPt).multiplyScalar(taper).add(centerPt);
+            posAttr.setXYZ(vIdx, vertex.x, vertex.y, vertex.z);
+          }
+        }
+        tubeGeo.computeVertexNormals();
+        originalPositions.set(posAttr.array);
+
+        const armMesh = new THREE.Mesh(tubeGeo, skinMaterial);
+        armRoot.add(armMesh);
+
+        // Biserial (2 staggered rows) Suction Cups along the underside of each arm
+        const suckerCount = 22;
+        const dummy = new THREE.Object3D();
+        const suckerGeo = new THREE.CylinderGeometry(0.072, 0.052, 0.048, 12);
+        const suckerInstanced = new THREE.InstancedMesh(suckerGeo, suckerMaterial, suckerCount * 2);
+
+        const suckerMeta = [];
+        let instanceIdx = 0;
+        const upVec = new THREE.Vector3(0, 1, 0);
+
+        for (let s = 1; s <= suckerCount; s++) {
+          const u = 0.08 + (s / (suckerCount + 1)) * 0.84;
+          const pt = curve.getPointAt(u);
+          const tangent = curve.getTangentAt(u).normalize();
+          const sideVec = new THREE.Vector3().crossVectors(tangent, upVec).normalize();
+          const ventralVec = new THREE.Vector3().crossVectors(sideVec, tangent).normalize();
+          if (ventralVec.y > 0) ventralVec.negate();
+
+          const taper = Math.pow(1.0 - u * 0.91, 1.15);
+          const armR = 0.24 * taper;
+
+          [-1, 1].forEach((rowSide) => {
+            const staggerU = Math.min(0.97, u + (rowSide === 1 ? 0.014 : 0));
+            const sPt = curve.getPointAt(staggerU);
+            const pos = sPt.clone()
+              .addScaledVector(ventralVec, armR * 0.92)
+              .addScaledVector(sideVec, rowSide * armR * 0.44);
+
+            dummy.position.copy(pos);
+            dummy.lookAt(pos.clone().add(ventralVec));
+            dummy.rotateX(Math.PI * 0.5);
+            dummy.scale.setScalar(taper * 1.12);
+            dummy.updateMatrix();
+            suckerInstanced.setMatrixAt(instanceIdx, dummy.matrix);
+
+            suckerMeta.push({
+              u: staggerU,
+              rowSide,
+              taper,
+              basePos: pos.clone(),
+              ventralVec: ventralVec.clone()
+            });
+            instanceIdx++;
+          });
+        }
+        suckerInstanced.instanceMatrix.needsUpdate = true;
+        armRoot.add(suckerInstanced);
+
+        // Axial Nerve Cord & Satellite Ganglia inside each arm ("9 Brains" system)
+        const nerveGeo = new THREE.TubeGeometry(curve, 36, 0.022, 8, false);
+        const nerveMat = new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.0
+        });
+        const nerveMesh = new THREE.Mesh(nerveGeo, nerveMat);
+        registerInteractiveMesh(nerveMesh, 'brain', 'Axial Arm Nerve Cord (Satellite Brain)');
+        armRoot.add(nerveMesh);
+        armNerveLines.push(nerveMat);
+
+        // Ganglia nodes along the axial nerve cord
+        const gangliaGroup = new THREE.Group();
+        for (let g = 1; g <= 9; g++) {
+          const gu = g * 0.095;
+          const gPt = curve.getPointAt(gu);
+          const gGeo = new THREE.SphereGeometry(0.036 * (1 - gu * 0.45), 8, 8);
+          const gMat = new THREE.MeshBasicMaterial({
+            color: 0xfef08a,
+            transparent: true,
+            opacity: 0.0
+          });
+          const gNode = new THREE.Mesh(gGeo, gMat);
+          gNode.position.copy(gPt);
+          gangliaGroup.add(gNode);
+          armGangliaNodes.push(gMat);
+        }
+        armRoot.add(gangliaGroup);
+
+        // Traveling neural action potential pulse along each arm
+        const pulseGeo = new THREE.SphereGeometry(0.048, 10, 10);
+        const pulseMat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.0
+        });
+        const pulseMesh = new THREE.Mesh(pulseGeo, pulseMat);
+        armRoot.add(pulseMesh);
+        synapsePulses.push({ mesh: pulseMesh, mat: pulseMat, curve, offset: idx * 0.125 });
+
+        armsData.push({
+          idx,
+          angle,
+          dirX,
+          dirZ,
+          curve,
+          tubeGeo,
+          originalPositions,
+          radialSegments,
+          tubularSegments,
+          suckerInstanced,
+          suckerMeta
+        });
+      }
+
+      // Interbrachial Webbing Skirt connecting the bases of the 8 arms
+      const webGeo = new THREE.RingGeometry(0.38, 1.05, 32, 4);
+      webGeo.rotateX(Math.PI * 0.5);
+      const wPos = webGeo.attributes.position;
+      for (let i = 0; i < wPos.count; i++) {
+        const vx = wPos.getX(i);
+        const vz = wPos.getZ(i);
+        const r = Math.sqrt(vx * vx + vz * vz);
+        const theta = Math.atan2(vx, vz);
+        const scallop = Math.cos(theta * 8) * 0.08 * (r - 0.38);
+        wPos.setY(i, -0.22 - (r - 0.38) * 0.42 + scallop);
+      }
+      webGeo.computeVertexNormals();
+      const webMesh = new THREE.Mesh(webGeo, webMaterial);
+      octopusRoot.add(webMesh);
+    }
+
+    // 5. INTERACTION, RAYCASTING, HOVER GLOW & UI CONTROLLER
+    function bindEvents() {
+      const tooltip = document.getElementById('hover-tooltip');
+      const tooltipTitle = document.getElementById('tooltip-title');
+      const tooltipDot = document.getElementById('tooltip-dot');
+
+      // Pointer Move: Raycast for 3D Hover Highlighting & Glow
+      window.addEventListener('pointermove', (e) => {
+        mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+        raycaster.setFromCamera(mouse, camera);
+        const hits = raycaster.intersectObjects(interactiveTargets, false);
+
+        if (hits.length > 0) {
+          const hitObj = hits[0].object;
+          const organKey = hitObj.userData.organKey;
+          state.hoveredOrgan = organKey;
+          document.body.style.cursor = 'pointer';
+
+          const info = ANATOMY_DATA[organKey];
+          tooltipTitle.textContent = hitObj.userData.displayLabel || info.title;
+          tooltipDot.style.backgroundColor = info.colorHex;
+          tooltip.style.opacity = '1';
+          tooltip.style.transform = `translate3d(${e.clientX + 16}px, ${e.clientY + 14}px, 0)`;
+        } else {
+          state.hoveredOrgan = null;
+          document.body.style.cursor = 'default';
+          tooltip.style.opacity = '0';
+        }
+      });
+
+      // Pointer Down / Up to distinguish click vs orbit drag
+      let pointerDownPos = { x: 0, y: 0 };
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        pointerDownPos = { x: e.clientX, y: e.clientY };
+      });
+
+      renderer.domElement.addEventListener('pointerup', (e) => {
+        const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+        if (dist < 6 && state.hoveredOrgan) {
+          selectOrganFunction(state.hoveredOrgan);
+        }
+      });
+
+      // Bottom Pill Buttons
+      document.querySelectorAll('.organ-pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.getAttribute('data-organ');
+          selectOrganFunction(key);
+        });
+      });
+
+      // Open / Close Mantle Dissection Button
+      document.getElementById('btn-toggle-mantle').addEventListener('click', () => {
+        setMantleOpen(!state.isMantleOpen);
+      });
+
+      // Close Description Card Button
+      document.getElementById('btn-close-card').addEventListener('click', () => {
+        closeInfoCard();
+      });
+
+      // Replay / Pulse Physiological Animation Button
+      document.getElementById('btn-replay-anim').addEventListener('click', () => {
+        state.animPulseTimer = 3.2;
+      });
+
+      // Reset Camera & Specimen Button
+      document.getElementById('btn-reset-view').addEventListener('click', () => {
+        closeInfoCard();
+        setMantleOpen(false);
+        state.targetCamPos.set(0.4, 1.5, 10.6);
+        state.targetLookAt.set(0.0, 0.45, 0.0);
+        state.cameraAnimating = true;
+      });
+
+      // Responsive Resize Handler
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    }
+
+    function setMantleOpen(open) {
+      state.isMantleOpen = open;
+      const btn = document.getElementById('btn-toggle-mantle');
+      const label = document.getElementById('label-toggle-mantle');
+      const icon = document.getElementById('icon-scalpel');
+
+      if (open) {
+        label.textContent = 'Close Mantle';
+        btn.classList.add('btn-dissect-active', 'border-cyan-400');
+        icon.style.transform = 'rotate(180deg)';
+      } else {
+        label.textContent = 'Open Mantle';
+        btn.classList.remove('btn-dissect-active', 'border-cyan-400');
+        icon.style.transform = 'rotate(0deg)';
+      }
+    }
+
+    function selectOrganFunction(organKey) {
+      const data = ANATOMY_DATA[organKey];
+      if (!data) return;
+
+      state.selectedOrgan = organKey;
+      state.animPulseTimer = 3.5;
+
+      // For Brain mode, keep outer translucent silhouette closed so you see the 9 brains inside;
+      // for other internal organs, open the muscular mantle flaps automatically.
+      if (organKey === 'brain') {
+        setMantleOpen(false);
+      } else if (data.requiresOpenMantle && !state.isMantleOpen) {
+        setMantleOpen(true);
+      }
+
+      // Highlight active pill
+      document.querySelectorAll('.organ-pill').forEach((pill) => {
+        pill.classList.toggle('active', pill.getAttribute('data-organ') === organKey);
+      });
+
+      // Populate and reveal description card
+      const card = document.getElementById('info-card');
+      document.getElementById('card-title').textContent = data.title;
+      document.getElementById('card-subtitle').textContent = data.subtitle;
+      document.getElementById('card-description').textContent = data.description;
+      document.getElementById('card-anim-status').textContent = data.animLabel;
+      document.getElementById('card-badge-dot').style.backgroundColor = data.colorHex;
+
+      card.classList.remove('opacity-0', 'translate-y-4', 'pointer-events-none');
+      card.classList.add('opacity-100', 'translate-y-0', 'pointer-events-auto');
+
+      // Smoothly frame the selected anatomical structure
+      state.targetCamPos.copy(data.cameraPos);
+      state.targetLookAt.copy(data.cameraTarget);
+      state.cameraAnimating = true;
+    }
+
+    function closeInfoCard() {
+      state.selectedOrgan = null;
+      document.querySelectorAll('.organ-pill').forEach((pill) => pill.classList.remove('active'));
+      const card = document.getElementById('info-card');
+      card.classList.add('opacity-0', 'translate-y-4', 'pointer-events-none');
+      card.classList.remove('opacity-100', 'translate-y-0', 'pointer-events-auto');
+    }
+
+    // 6. MAIN PHYSIOLOGICAL & ORGANIC MOTION ANIMATION LOOP
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+
+      if (state.animPulseTimer > 0) {
+        state.animPulseTimer = Math.max(0, state.animPulseTimer - dt);
+      }
+
+      const isSelected = (key) => state.selectedOrgan === key;
+      const boostFor = (key) => (isSelected(key) ? 1.0 + (state.animPulseTimer > 0 ? 0.65 : 0.0) : 0.0);
+
+      // 1. SMOOTH MANTLE DISSECTION FLAPS
+      const targetMantleOpen = state.isMantleOpen ? 1.0 : 0.0;
+      state.mantleOpenProgress += (targetMantleOpen - state.mantleOpenProgress) * 0.08;
+
+      if (mantleLeftFlap && mantleRightFlap) {
+        mantleLeftFlap.rotation.y = -state.mantleOpenProgress * 1.48;
+        mantleLeftFlap.position.x = -state.mantleOpenProgress * 0.28;
+
+        mantleRightFlap.rotation.y = state.mantleOpenProgress * 1.48;
+        mantleRightFlap.position.x = state.mantleOpenProgress * 0.28;
+      }
+
+      // 2. MUSCULAR MANTLE RESPIRATION & JET PROPULSION
+      const mantleBoost = boostFor('mantle');
+      const breathFreq = 1.65 + mantleBoost * 1.35;
+      const breathAmp = 0.035 + mantleBoost * 0.055;
+      const breathWave = Math.sin(elapsed * breathFreq);
+
+      if (mantlePivot) {
+        mantlePivot.scale.set(
+          1.0 + breathWave * breathAmp,
+          1.0 - breathWave * (breathAmp * 0.45),
+          1.0 + breathWave * breathAmp
+        );
+      }
+
+      // Siphon jet stream particles when mantle contracts
+      const jetStrength = isSelected('mantle') ? 0.85 : 0.22;
+      jetStreamParticles.forEach((p) => {
+        p.userData.phase = (p.userData.phase + dt * (0.85 + mantleBoost * 0.9)) % 1.0;
+        const t = p.userData.phase;
+        p.position.set(
+          1.08 + t * 1.65,
+          0.26 - t * 0.35 + Math.sin(t * 9 + elapsed * 4) * 0.06,
+          0.24 + Math.cos(t * 7 + elapsed * 3) * 0.06
+        );
+        p.material.opacity = Math.sin(t * Math.PI) * jetStrength;
+        p.scale.setScalar(0.6 + t * 1.2);
+      });
+
+      // 3. THREE HEARTS CARDIAC CYCLE (2 BRANCHIAL -> 1 SYSTEMIC)
+      const heartBoost = boostFor('hearts');
+      const cardiacSpeed = 3.2 + heartBoost * 2.2;
+      const branchialBeat = Math.pow(Math.max(0, Math.sin(elapsed * cardiacSpeed)), 3);
+      const systemicBeat = Math.pow(Math.max(0, Math.sin(elapsed * cardiacSpeed - 1.15)), 3);
+
+      if (branchialHeartLeft && branchialHeartRight && systemicHeart) {
+        const bScale = 1.0 + branchialBeat * (0.14 + heartBoost * 0.14);
+        const sScale = 1.0 + systemicBeat * (0.16 + heartBoost * 0.16);
+        branchialHeartLeft.scale.set(bScale, bScale * 1.15, bScale);
+        branchialHeartRight.scale.set(bScale, bScale * 1.15, bScale);
+        systemicHeart.scale.set(sScale * 0.95, sScale * 1.28, sScale * 0.88);
+      }
+
+      bloodParticles.forEach((dot) => {
+        dot.userData.offset = (dot.userData.offset + dt * (0.45 + heartBoost * 0.55)) % 1.0;
+        const pt = dot.userData.curve.getPointAt(dot.userData.offset);
+        dot.position.copy(pt);
+        dot.scale.setScalar(isSelected('hearts') || isSelected('gills') ? 1.35 : 0.85);
+      });
+
+      // 4. FEATHERY GILLS & HEMOCYANIN OXYGENATION
+      const gillBoost = boostFor('gills');
+      if (leftGillGroup && rightGillGroup) {
+        const gillFlutter = Math.sin(elapsed * (2.4 + gillBoost * 2.0)) * (0.04 + gillBoost * 0.05);
+        leftGillGroup.rotation.z = 0.22 + gillFlutter;
+        rightGillGroup.rotation.z = -0.22 - gillFlutter;
+      }
+
+      oxygenBubbles.forEach((b) => {
+        b.userData.phase = (b.userData.phase + dt * (0.55 + gillBoost * 0.7)) % 1.0;
+        const t = b.userData.phase;
+        b.position.set(
+          Math.sin(t * Math.PI * 3 + b.userData.side) * 0.08,
+          -0.25 + t * 0.52,
+          0.06
+        );
+        b.material.opacity = Math.sin(t * Math.PI) * (isSelected('gills') ? 0.95 : 0.35);
+      });
+
+      // 5. ESOPHAGUS PERISTALSIS THROUGH DONUT BRAIN
+      const esophBoost = boostFor('esophagus');
+      foodBolusParticles.forEach((bolus) => {
+        bolus.userData.offset = (bolus.userData.offset + dt * (0.28 + esophBoost * 0.45)) % 1.0;
+        const pt = bolus.userData.curve.getPointAt(bolus.userData.offset);
+        bolus.position.copy(pt);
+        const squeeze = bolus.userData.offset > 0.15 && bolus.userData.offset < 0.32 ? 0.72 : 1.0;
+        bolus.scale.setScalar((isSelected('esophagus') ? 1.3 : 0.7) * squeeze);
+      });
+
+      // 6. BRAIN & 8 AXIAL NERVE CORDS (NEURAL X-RAY TRANSPARENCY MODE)
+      const brainBoost = boostFor('brain');
+      const synapseWave = (elapsed * (1.2 + brainBoost * 1.6)) % 1.0;
+
+      // Smooth Neural X-Ray Transparency Mode when Brain (9 Brains) is selected:
+      // Fades out mantle, head, suckers & other organs while keeping tentacles semi-translucent
+      const targetXRay = isSelected('brain') ? 1.0 : 0.0;
+      brainXRayProgress += (targetXRay - brainXRayProgress) * 0.08;
+
+      if (skinMaterial && suckerMaterial && webMaterial) {
+        skinMaterial.opacity = THREE.MathUtils.lerp(1.0, 0.24, brainXRayProgress);
+        skinMaterial.depthWrite = brainXRayProgress < 0.25;
+
+        suckerMaterial.opacity = THREE.MathUtils.lerp(1.0, 0.08, brainXRayProgress);
+        suckerMaterial.depthWrite = brainXRayProgress < 0.25;
+
+        webMaterial.opacity = THREE.MathUtils.lerp(0.88, 0.06, brainXRayProgress);
+        webMaterial.depthWrite = brainXRayProgress < 0.25;
+      }
+
+      nonBrainVisceralMaterials.forEach((entry) => {
+        entry.mat.opacity = THREE.MathUtils.lerp(entry.baseOpacity, entry.xrayOpacity, brainXRayProgress);
+        entry.mat.depthWrite = brainXRayProgress < 0.25;
+      });
+
+      if (donutBrainMesh) {
+        const brainPulse = 1.0 + Math.sin(elapsed * 6) * (0.02 + brainBoost * 0.05);
+        donutBrainMesh.scale.setScalar(brainPulse);
+      }
+
+      const brainVis = isSelected('brain')
+        ? 1.0
+        : state.hoveredOrgan === 'brain'
+          ? 0.85
+          : state.isMantleOpen
+            ? 0.35
+            : 0.0;
+
+      armNerveLines.forEach((mat) => {
+        mat.opacity += (brainVis - mat.opacity) * 0.12;
+      });
+      armGangliaNodes.forEach((mat) => {
+        mat.opacity += (brainVis - mat.opacity) * 0.12;
+      });
+      synapsePulses.forEach((p) => {
+        const u = (synapseWave + p.offset) % 1.0;
+        const pt = p.curve.getPointAt(u);
+        p.mesh.position.copy(pt);
+        p.mat.opacity = brainVis * Math.sin(u * Math.PI);
+        p.mesh.scale.setScalar(0.85 + brainBoost * 0.5);
+      });
+
+      // 7. ORGAN HOVER & SELECTION EMISSIVE HIGHLIGHTING
+      Object.keys(organGroups).forEach((key) => {
+        const active = isSelected(key);
+        const hovered = state.hoveredOrgan === key;
+        const data = ANATOMY_DATA[key];
+        const targetIntensity = active
+          ? 0.72 + Math.sin(elapsed * 5) * 0.18
+          : hovered
+            ? 0.52
+            : 0.14;
+
+        organGroups[key].forEach((mesh) => {
+          if (mesh.material && mesh.material.emissive) {
+            mesh.material.emissive.setHex(active || hovered ? data.emissiveHex : 0x111827);
+            mesh.material.emissiveIntensity += (targetIntensity - mesh.material.emissiveIntensity) * 0.15;
+          }
+        });
+      });
+
+      // 8. ORGANIC BUOYANCY & UNDULATING 8 TENTACLES
+      if (octopusRoot) {
+        const jetKick = isSelected('mantle') ? Math.max(0, -breathWave) * 0.28 : 0;
+        octopusRoot.position.y = Math.sin(elapsed * 1.1) * 0.14 + jetKick * 0.5;
+        octopusRoot.position.x = -jetKick;
+        octopusRoot.rotation.z = Math.sin(elapsed * 0.8) * 0.03;
+      }
+
+      const dummy = new THREE.Object3D();
+      armsData.forEach((arm) => {
+        const posAttr = arm.tubeGeo.attributes.position;
+        const orig = arm.originalPositions;
+        const radSegs = arm.radialSegments;
+        const tubSegs = arm.tubularSegments;
+
+        for (let i = 0; i <= radSegs; i++) {
+          const u = i / radSegs;
+          const amp = Math.pow(u, 1.45) * (0.14 + brainBoost * 0.06);
+          const waveX = Math.sin(elapsed * 1.9 - u * 4.2 + arm.idx) * amp;
+          const waveY = Math.cos(elapsed * 1.5 - u * 3.6 + arm.idx * 0.7) * amp * 0.75;
+
+          for (let j = 0; j <= tubSegs; j++) {
+            const vIdx = (i * (tubSegs + 1) + j) * 3;
+            posAttr.array[vIdx] = orig[vIdx] + waveX;
+            posAttr.array[vIdx + 1] = orig[vIdx + 1] + waveY;
+          }
+        }
+        posAttr.needsUpdate = true;
+
+        // Sync suckers with undulating arm tips
+        arm.suckerMeta.forEach((s, idx) => {
+          const amp = Math.pow(s.u, 1.45) * (0.14 + brainBoost * 0.06);
+          const waveX = Math.sin(elapsed * 1.9 - s.u * 4.2 + arm.idx) * amp;
+          const waveY = Math.cos(elapsed * 1.5 - s.u * 3.6 + arm.idx * 0.7) * amp * 0.75;
+
+          dummy.position.set(s.basePos.x + waveX, s.basePos.y + waveY, s.basePos.z);
+          dummy.lookAt(dummy.position.clone().add(s.ventralVec));
+          dummy.rotateX(Math.PI * 0.5);
+          dummy.scale.setScalar(s.taper * 1.12);
+          dummy.updateMatrix();
+          arm.suckerInstanced.setMatrixAt(idx, dummy.matrix);
+        });
+        arm.suckerInstanced.instanceMatrix.needsUpdate = true;
+      });
+
+      // 9. AMBIENT MARINE SNOW & CAMERA LERP
+      if (ambientSnow) {
+        ambientSnow.rotation.y = elapsed * 0.025;
+        ambientSnow.position.y = Math.sin(elapsed * 0.3) * 0.25;
+      }
+
+      if (state.cameraAnimating && controls) {
+        camera.position.lerp(state.targetCamPos, 0.07);
+        controls.target.lerp(state.targetLookAt, 0.07);
+        if (
+          camera.position.distanceTo(state.targetCamPos) < 0.04 &&
+          controls.target.distanceTo(state.targetLookAt) < 0.04
+        ) {
+          state.cameraAnimating = false;
+        }
+      }
+
+      if (controls) controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // Boot 3D Scene on Window Load
+    window.addEventListener('load', initScene);
+  </script>
+</body>
+</html>
